@@ -158,23 +158,18 @@ export async function proxy(request: NextRequest) {
   // 空白模板页面：直接返回纯 HTML，绕过 Next.js 渲染管线
   if (pathname !== '/' && !SKIP_BLANK_CHECK.test(pathname)) {
     try {
-      const checkUrl = new URL('/api/internal/blank-page', request.url)
-      checkUrl.searchParams.set('path', pathname.slice(1))
-
-      const res = await fetch(checkUrl, {
-        headers: { cookie: request.headers.get('cookie') || '' },
-      })
-
-      if (res.ok) {
-        const data = await res.json()
-        if (data.blank) {
-          const mime =
-            data.mimeType && MIME_PATTERN.test(data.mimeType) ? data.mimeType : 'text/html'
-          const contentType = CHARSET_TYPES.test(mime) ? `${mime}; charset=utf-8` : mime
-          return new NextResponse(data.html ?? '', {
-            headers: { 'Content-Type': contentType },
-          })
-        }
+      // 动态 import：只有可能是自定义页面的路径才加载数据库相关模块
+      const { findBlankPage } = await import('@/server/services/blank-page')
+      const page = await findBlankPage(
+        pathname.slice(1),
+        request.cookies.get(AUTH_COOKIE_NAME)?.value,
+      )
+      if (page) {
+        const mime = page.mimeType && MIME_PATTERN.test(page.mimeType) ? page.mimeType : 'text/html'
+        const contentType = CHARSET_TYPES.test(mime) ? `${mime}; charset=utf-8` : mime
+        return new NextResponse(page.html, {
+          headers: { 'Content-Type': contentType },
+        })
       }
     } catch (error) {
       console.error('[proxy] blank-page check error:', error)

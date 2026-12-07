@@ -20,7 +20,6 @@ const next_configs = {
     'markdown-it',
     'markdown-it-imsize',
     'markdown-it-mathjax',
-    'drizzle-orm',
     '@libsql/client',
     'pg',
   ],

@@ -117,12 +117,10 @@ export async function verifyToken(token: string): Promise<TokenPayload | null> {
   }
 }
 
-/** 从请求 cookie 中获取当前登录用户 */
-export async function getCurrentUser(): Promise<AuthUser | null> {
-  const cookieStore = await cookies()
-  const token = cookieStore.get(AUTH_COOKIE_NAME)?.value
-  if (!token) return null
-
+/** 校验 token 并解析出对应用户，同时返回 payload 供续期判断 */
+async function resolveTokenUser(
+  token: string,
+): Promise<{ user: AuthUser; payload: TokenPayload } | null> {
   const payload = await verifyToken(token)
   if (!payload) return null
 
@@ -135,11 +133,26 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
   // 校验 token 版本：登出、改密后服务端自增，旧 token 立即失效
   if ((payload.tokenVersion ?? 0) !== user.tokenVersion) return null
 
-  const authUser: AuthUser = {
-    id: user.id,
-    username: user.username,
-    role: user.role as AuthUser['role'],
+  return {
+    user: { id: user.id, username: user.username, role: user.role as AuthUser['role'] },
+    payload,
   }
+}
+
+/** 由 token 获取用户（不续期），供 proxy 等无法使用 cookies() 的场景 */
+export async function getUserByToken(token: string): Promise<AuthUser | null> {
+  return (await resolveTokenUser(token))?.user ?? null
+}
+
+/** 从请求 cookie 中获取当前登录用户 */
+export async function getCurrentUser(): Promise<AuthUser | null> {
+  const cookieStore = await cookies()
+  const token = cookieStore.get(AUTH_COOKIE_NAME)?.value
+  if (!token) return null
+
+  const resolved = await resolveTokenUser(token)
+  if (!resolved) return null
+  const { user: authUser, payload } = resolved
 
   // 剩余有效期不足一半时尝试续期（Server Component 中无法修改 cookie，静默跳过）
   if (shouldRenewToken(payload.exp)) {

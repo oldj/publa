@@ -13,6 +13,13 @@ vi.mock('@/server/auth/shared', () => ({
   isAuthConfigError: () => false,
 }))
 
+// blank 页面查询：默认未命中，个别用例覆盖返回值
+const mockFindBlankPage = vi.hoisted(() => vi.fn().mockResolvedValue(null))
+
+vi.mock('@/server/services/blank-page', () => ({
+  findBlankPage: mockFindBlankPage,
+}))
+
 // 设置自定义后台路径，必须在 proxy.ts 被 import 之前
 vi.stubEnv('ADMIN_PATH', 'backstage')
 
@@ -34,6 +41,8 @@ function makeRequest(url: string, init?: { method?: string; headers?: Record<str
 
 afterEach(() => {
   mockJwtVerify.mockClear()
+  mockFindBlankPage.mockReset()
+  mockFindBlankPage.mockResolvedValue(null)
 })
 
 describe('自定义后台路径 rewrite', () => {
@@ -197,5 +206,48 @@ describe('API 写方法 Origin 校验', () => {
     )
 
     expect(res.status).toBe(403)
+  })
+})
+
+describe('blank 模板页面', () => {
+  it('命中 blank 页面时直接返回原始内容并带上 MIME 类型', async () => {
+    mockFindBlankPage.mockResolvedValueOnce({ html: 'User-agent: *', mimeType: 'text/plain' })
+
+    const res = await proxy(makeRequest('http://localhost/robots.txt'))
+
+    // 路径去掉开头的 /，并透传登录 token 供预览校验
+    expect(mockFindBlankPage).toHaveBeenCalledWith('robots.txt', 'valid-jwt-token')
+    expect(res.headers.get('content-type')).toBe('text/plain; charset=utf-8')
+    expect(await res.text()).toBe('User-agent: *')
+  })
+
+  it('非法 MIME 类型回退为 text/html', async () => {
+    mockFindBlankPage.mockResolvedValueOnce({ html: '<p>hi</p>', mimeType: 'bad type' })
+
+    const res = await proxy(makeRequest('http://localhost/landing'))
+
+    expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8')
+  })
+
+  it('未命中时继续交给 Next.js 渲染', async () => {
+    const res = await proxy(makeRequest('http://localhost/about'))
+
+    expect(res.headers.get('x-middleware-next')).toBe('1')
+  })
+
+  it('查询出错时不影响正常渲染', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockFindBlankPage.mockRejectedValueOnce(new Error('db down'))
+
+    const res = await proxy(makeRequest('http://localhost/about'))
+
+    expect(res.headers.get('x-middleware-next')).toBe('1')
+    spy.mockRestore()
+  })
+
+  it('固定前缀路径（如文章页）不做 blank 查询', async () => {
+    await proxy(makeRequest('http://localhost/posts/hello'))
+
+    expect(mockFindBlankPage).not.toHaveBeenCalled()
   })
 })
