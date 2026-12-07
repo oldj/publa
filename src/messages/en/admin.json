@@ -780,7 +780,7 @@
     },
     "fields": {
       "pathRegex": "Path regex",
-      "pathRegexDescription": "The matched value is the pathname, for example /old/path/123.",
+      "pathRegexDescription": "The matched value is the pathname, for example /old/path/123. Non-ASCII characters can be written as-is.",
       "redirectTo": "Redirect target",
       "redirectToPlaceholder": "/posts/$1 or https://example.com/posts/$1",
       "redirectType": "Redirect type",

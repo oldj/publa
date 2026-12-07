@@ -4,6 +4,7 @@ import { getServerTranslator } from '@/i18n/server'
 import BasicLayout from '@/layouts/basic'
 import BlankLayout from '@/layouts/blank'
 import applyRichTextPipeline from '@/lib/applyRichTextPipeline'
+import { findByRouteParam } from '@/lib/decode-route-param'
 import { getCurrentUser } from '@/server/auth'
 import { redirectOrNotFound } from '@/server/lib/frontend-404'
 import { getPublishedPageByPath } from '@/server/services/pages'
@@ -32,7 +33,8 @@ export async function generateMetadata({
     }
   }
 
-  const page = await getPublishedPageByPath(pagePath)
+  // params 可能是编码形式也可能已解码（页面与 metadata 不一致），两种都尝试
+  const page = await findByRouteParam(pagePath, getPublishedPageByPath)
 
   return {
     title: page?.seoTitle || page?.title || t('notFoundTitle'),
@@ -89,7 +91,8 @@ export default async function DynamicPage({ params }: { params: Promise<{ path: 
     )
   }
 
-  const page = await getPublishedPageByPath(pagePath)
+  // params 可能是编码形式也可能已解码（页面与 metadata 不一致），两种都尝试
+  const page = await findByRouteParam(pagePath, getPublishedPageByPath)
   if (!page) {
     return redirectOrNotFound(pathname)
   }

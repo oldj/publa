@@ -1,4 +1,5 @@
 import { getAdminPath } from '@/lib/admin-path'
+import { findByRouteParam } from '@/lib/decode-route-param'
 import { AUTH_COOKIE_NAME, getJwtSecret, isAuthConfigError } from '@/server/auth/shared'
 import { jwtVerify } from 'jose'
 import { NextRequest, NextResponse } from 'next/server'
@@ -160,10 +161,9 @@ export async function proxy(request: NextRequest) {
     try {
       // 动态 import：只有可能是自定义页面的路径才加载数据库相关模块
       const { findBlankPage } = await import('@/server/services/blank-page')
-      const page = await findBlankPage(
-        pathname.slice(1),
-        request.cookies.get(AUTH_COOKIE_NAME)?.value,
-      )
+      const token = request.cookies.get(AUTH_COOKIE_NAME)?.value
+      // nextUrl.pathname 为编码形式，数据库存原文：先按解码值查，再按原值查
+      const page = await findByRouteParam(pathname.slice(1), (p) => findBlankPage(p, token))
       if (page) {
         const mime = page.mimeType && MIME_PATTERN.test(page.mimeType) ? page.mimeType : 'text/html'
         const contentType = CHARSET_TYPES.test(mime) ? `${mime}; charset=utf-8` : mime

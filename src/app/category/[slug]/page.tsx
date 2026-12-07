@@ -2,6 +2,7 @@ import PostListPage from '@/components/post-list-page'
 import { getServerTranslator } from '@/i18n/server'
 import BasicLayout from '@/layouts/basic'
 import contentSummary from '@/lib/contentSummary'
+import { findByRouteParam } from '@/lib/decode-route-param'
 import { redirectOrNotFound } from '@/server/lib/frontend-404'
 import { getCategoryBySlug } from '@/server/services/categories'
 import { getFrontendPosts } from '@/server/services/posts-frontend'
@@ -17,7 +18,8 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { t } = await getServerTranslator('frontend')
   const { slug } = await params
-  const category = await getCategoryBySlug(slug)
+  // params 可能是编码形式也可能已解码（页面与 metadata 不一致），两种都尝试
+  const category = await findByRouteParam(slug, getCategoryBySlug)
   return {
     title: category
       ? `${t('posts.categoryPrefix')}${category.seoTitle || category.name}`
@@ -36,7 +38,8 @@ export default async function CategoryPage({
   const { t } = await getServerTranslator('frontend')
   const { slug } = await params
   const { page } = await searchParams
-  const category = await getCategoryBySlug(slug)
+  // params 可能是编码形式也可能已解码（页面与 metadata 不一致），两种都尝试
+  const category = await findByRouteParam(slug, getCategoryBySlug)
   if (!category) {
     return redirectOrNotFound(`/category/${slug}`)
   }

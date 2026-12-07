@@ -294,4 +294,73 @@ describe('redirect-rules service', () => {
     expect(matched?.redirectType).toBe('307')
     expect(matched?.permanent).toBe(false)
   })
+
+  it('原文书写的中文规则可以匹配百分号编码的请求路径', async () => {
+    await createRedirectRule({
+      pathRegex: '^/tag/旧的$',
+      redirectTo: '/tag/new',
+      redirectType: '301',
+      memo: null,
+    })
+
+    const matched = await matchRedirectRule('/tag/%E6%97%A7%E7%9A%84')
+    expect(matched?.destination).toBe('/tag/new')
+  })
+
+  it('已有的编码形式规则仍然可以匹配', async () => {
+    await createRedirectRule({
+      pathRegex: '^/tag/%E6%97%A7%E7%9A%84$',
+      redirectTo: '/tag/new',
+      redirectType: '301',
+      memo: null,
+    })
+
+    const matched = await matchRedirectRule('/tag/%E6%97%A7%E7%9A%84')
+    expect(matched?.destination).toBe('/tag/new')
+  })
+
+  it('站内目标中的中文会被编码，已有的 %XX 不会重复编码', async () => {
+    await createRedirectRule({
+      pathRegex: '^/a$',
+      redirectTo: '/tag/中文目标',
+      redirectType: '301',
+      memo: null,
+    })
+    await createRedirectRule({
+      pathRegex: '^/article/(.*)$',
+      redirectTo: '/posts/$1',
+      redirectType: '301',
+      memo: null,
+    })
+
+    expect((await matchRedirectRule('/a'))?.destination).toBe(
+      '/tag/%E4%B8%AD%E6%96%87%E7%9B%AE%E6%A0%87',
+    )
+    expect((await matchRedirectRule('/article/%E4%B8%AD%E6%96%87'))?.destination).toBe(
+      '/posts/%E4%B8%AD%E6%96%87',
+    )
+  })
+
+  it('规范化后变成协议相对地址或改变 host 的目标会被拒绝', async () => {
+    await createRedirectRule({
+      pathRegex: '^/x/(.+)$',
+      redirectTo: '/$1',
+      redirectType: '302',
+      memo: null,
+    })
+
+    expect(await matchRedirectRule('/x/.//evil.com')).toBeNull()
+    expect(await matchRedirectRule('/x/\\evil.com')).toBeNull()
+  })
+
+  it('解码后跳回自身时不返回结果', async () => {
+    await createRedirectRule({
+      pathRegex: '^/(.*)$',
+      redirectTo: '/中文',
+      redirectType: '302',
+      memo: null,
+    })
+
+    expect(await matchRedirectRule('/%E4%B8%AD%E6%96%87')).toBeNull()
+  })
 })

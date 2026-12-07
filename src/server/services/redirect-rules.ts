@@ -1,3 +1,4 @@
+import { decodeRouteParam } from '@/lib/decode-route-param'
 import { db } from '@/server/db'
 import { insertOne, maybeFirst, updateOne } from '@/server/db/query'
 import { redirectRules } from '@/server/db/schema'
@@ -35,10 +36,7 @@ const REDIRECT_TYPE_SET = new Set<RedirectType>(redirectTypeValues)
 
 export class RedirectRuleValidationError extends Error {
   code:
-    | 'INVALID_PATH_REGEX'
-    | 'INVALID_REDIRECT_TO'
-    | 'INVALID_REDIRECT_TYPE'
-    | 'INVALID_REORDER_IDS'
+    'INVALID_PATH_REGEX' | 'INVALID_REDIRECT_TO' | 'INVALID_REDIRECT_TYPE' | 'INVALID_REORDER_IDS'
 
   constructor(code: RedirectRuleValidationError['code'], message: string) {
     super(message)
@@ -154,11 +152,27 @@ function applyCaptureGroups(template: string, match: RegExpMatchArray): string {
   })
 }
 
+/**
+ * 站内跳转目标转为合法的 URL 形式：非 ASCII 字符（如中文）做百分号编码，已有的 %XX 保持不变。
+ * Location 响应头只允许 ASCII，原样输出中文会导致 ERR_INVALID_CHAR（500）。
+ */
+function encodeInternalTarget(target: string): string {
+  const url = new URL(target, 'http://localhost')
+  const encoded = `${url.pathname}${url.search}${url.hash}`
+  // URL 会规范化 `.`/`..` 与反斜杠：`/.//evil.com` 会变成 `//evil.com`（协议相对地址），
+  // `/\\evil.com` 会改变 host，两者都可能形成开放重定向，一律拒绝
+  if (url.host !== 'localhost' || encoded.startsWith('//')) {
+    throw new RedirectRuleValidationError('INVALID_REDIRECT_TO', 'Invalid redirect destination')
+  }
+  return encoded
+}
+
 function resolveRedirectDestination(template: string, match: RegExpMatchArray): string | null {
   const destination = applyCaptureGroups(template, match)
 
   try {
-    return normalizeRedirectTarget(destination)
+    const target = normalizeRedirectTarget(destination)
+    return target.startsWith('/') ? encodeInternalTarget(target) : target
   } catch (caughtError) {
     if (caughtError instanceof RedirectRuleValidationError) {
       return null
@@ -280,6 +294,13 @@ export async function reorderRedirectRules(ids: number[]) {
 
 export async function matchRedirectRule(pathname: string): Promise<RedirectMatchResult | null> {
   const normalizedPathname = normalizeRedirectPathname(pathname)
+  // 请求路径通常是百分号编码形式，而规则可能直接用原文书写（如中文）。
+  // 每条规则先按原值匹配（兼容已有的编码形式规则），再按解码值匹配；先去掉 ?# 再解码，避免 %3F 截断路径
+  const decodedPathname = decodeRouteParam(normalizedPathname)
+  const candidates =
+    decodedPathname && decodedPathname !== normalizedPathname
+      ? [normalizedPathname, decodedPathname]
+      : [normalizedPathname]
   const rules = await listRedirectRules()
 
   for (const rule of rules) {
@@ -291,19 +312,26 @@ export async function matchRedirectRule(pathname: string): Promise<RedirectMatch
       continue
     }
 
-    const match = normalizedPathname.match(regex)
-    if (!match) continue
+    for (const candidate of candidates) {
+      const match = candidate.match(regex)
+      if (!match) continue
 
-    const destination = resolveRedirectDestination(rule.redirectTo, match)
-    if (!destination || destination === normalizedPathname) {
-      continue
-    }
+      const destination = resolveRedirectDestination(rule.redirectTo, match)
+      // 跳回自身会形成循环，按编码与解码两种形式比较
+      if (
+        !destination ||
+        destination === normalizedPathname ||
+        decodeRouteParam(destination) === decodedPathname
+      ) {
+        continue
+      }
 
-    return {
-      destination,
-      redirectType: rule.redirectType,
-      permanent: isPermanentRedirect(rule.redirectType),
-      ruleId: rule.id,
+      return {
+        destination,
+        redirectType: rule.redirectType,
+        permanent: isPermanentRedirect(rule.redirectType),
+        ruleId: rule.id,
+      }
     }
   }
 

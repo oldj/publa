@@ -33,7 +33,9 @@ export async function GET(
   }
 
   if (!fs.existsSync(filePath)) {
-    return redirectResponseOrNotFound(`/uploads/${pathSegments.join('/')}`, request)
+    // Route Handler 的 params 已解码，这里用请求原始（编码）路径做规则匹配，
+    // 与页面路由保持一致；matchRedirectRule 会同时尝试编码与解码两种形式
+    return redirectResponseOrNotFound(new URL(request.url).pathname, request)
   }
 
   // 纵深防御：解析符号链接后再次比对，避免上传目录被植入软链穿越到外部文件系统。

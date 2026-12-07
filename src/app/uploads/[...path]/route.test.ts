@@ -41,7 +41,7 @@ describe('src/app/uploads/[...path]/route', () => {
     mockRedirectResponseOrNotFound.mockResolvedValue(new Response(null, { status: 308 }))
 
     const response = await uploadsRoute.GET(
-      new Request('http://localhost/uploads/missing') as any,
+      new Request('http://localhost/uploads/legacy/missing.png') as any,
       {
         params: Promise.resolve({ path: ['legacy', 'missing.png'] }),
       },

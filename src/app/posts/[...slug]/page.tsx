@@ -2,8 +2,9 @@ import Post from '@/app/posts/[...slug]/components/Post'
 import PreviewNotice from '@/components/PreviewNotice'
 import BasicLayout from '@/layouts/basic'
 import { getAdminPath } from '@/lib/admin-path'
-import getHeadersFromHTML, { IHeader } from '@/lib/getHeadersFromHTML'
 import applyRichTextPipeline from '@/lib/applyRichTextPipeline'
+import { findByRouteParam } from '@/lib/decode-route-param'
+import getHeadersFromHTML, { IHeader } from '@/lib/getHeadersFromHTML'
 import { getCurrentUser } from '@/server/auth'
 import { db } from '@/server/db'
 import { maybeFirst } from '@/server/db/query'
@@ -89,24 +90,27 @@ async function getData({ slugKey, pathname, preview, viewer }: GetDataOptions): 
     return { post, html: applyRichTextPipeline(rawHtml), headers }
   }
 
-  const post = await getFrontendPostBySlug(slugKey, {
-    preview,
-    viewer,
-  })
+  // params 可能是编码形式也可能已解码（页面与 metadata 不一致），两种都尝试
+  const post = await findByRouteParam(slugKey, (key) =>
+    getFrontendPostBySlug(key, { preview, viewer }),
+  )
 
   if (!post) {
     if (!preview) {
       // 检查 slug 历史记录，用于 301 重定向
-      const found = await maybeFirst(
-        db
-          .select({ slug: contents.slug })
-          .from(slugHistories)
-          .innerJoin(contents, eq(contents.id, slugHistories.contentId))
-          .where(and(eq(slugHistories.slug, slugKey), isNull(contents.deletedAt)))
-          .limit(1),
+      const found = await findByRouteParam(slugKey, (key) =>
+        maybeFirst(
+          db
+            .select({ slug: contents.slug })
+            .from(slugHistories)
+            .innerJoin(contents, eq(contents.id, slugHistories.contentId))
+            .where(and(eq(slugHistories.slug, key), isNull(contents.deletedAt)))
+            .limit(1),
+        ),
       )
-      if (found) {
-        redirect(`/posts/${found.slug}`)
+      if (found?.slug) {
+        // slug 可能含中文，Location 头只允许 ASCII，需编码
+        redirect(`/posts/${encodeURIComponent(found.slug)}`)
       }
 
       await redirectOrNotFound(pathname)

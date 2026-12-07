@@ -780,7 +780,7 @@
     },
     "fields": {
       "pathRegex": "匹配路径正则",
-      "pathRegexDescription": "匹配对象是 pathname，例如 /old/path/123。",
+      "pathRegexDescription": "匹配对象是 pathname，例如 /old/path/123。中文等字符可直接写原文。",
       "redirectTo": "跳转目标",
       "redirectToPlaceholder": "/posts/$1 或 https://example.com/posts/$1",
       "redirectType": "跳转类型",

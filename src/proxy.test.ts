@@ -250,4 +250,18 @@ describe('blank 模板页面', () => {
 
     expect(mockFindBlankPage).not.toHaveBeenCalled()
   })
+
+  it('百分号编码的中文路径解码后再查询', async () => {
+    await proxy(makeRequest('http://localhost/%E5%85%B3%E4%BA%8E/raw'))
+
+    expect(mockFindBlankPage).toHaveBeenCalledWith('关于/raw', 'valid-jwt-token')
+  })
+
+  it('编码非法的路径按原值查询，未命中交给 Next.js 处理', async () => {
+    const res = await proxy(makeRequest('http://localhost/%E4%B8'))
+
+    expect(mockFindBlankPage).toHaveBeenCalledTimes(1)
+    expect(mockFindBlankPage).toHaveBeenCalledWith('%E4%B8', 'valid-jwt-token')
+    expect(res.headers.get('x-middleware-next')).toBe('1')
+  })
 })
